@@ -296,6 +296,45 @@ class CareBridgeBackendTests(unittest.TestCase):
                 break
         self.assertTrue(got_429)
 
+    def test_malformed_input_types_are_rejected(self) -> None:
+        st, _h, d = self._request(
+            "POST",
+            "/api/auth/register",
+            {"email": ["not", "a", "string"], "password": "StrongCare99!"},
+        )
+        self.assertEqual(st, 400)
+        self.assertEqual(d["code"], "invalid_email")
+
+        st, _h, d = self._request(
+            "POST",
+            "/api/auth/register",
+            {"email": "typed@example.com", "password": "StrongCare99!", "display_name": ["bad"]},
+        )
+        self.assertEqual(st, 400)
+        self.assertEqual(d["code"], "invalid_name")
+
+    def test_assistant_save_field_is_strictly_boolean(self) -> None:
+        token, _ = self._register_user("boolean-save@example.com")
+
+        st, _h, d = self._request(
+            "POST",
+            "/api/assistant/ask",
+            {"question": "Explain A1C", "save": "false"},
+            token=token,
+        )
+        self.assertEqual(st, 400)
+        self.assertEqual(d["code"], "invalid_save")
+
+        st, _h, d = self._request(
+            "POST",
+            "/api/assistant/ask",
+            {"question": "Explain A1C", "save": False},
+            token=token,
+        )
+        self.assertEqual(st, 200)
+        self.assertFalse(d["saved"])
+        self.assertIsNone(d["record_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

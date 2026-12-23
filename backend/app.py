@@ -11,7 +11,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .config import BASE_DIR, Settings, get_settings
 from .db import get_connection, init_db
@@ -388,7 +388,15 @@ class CareBridgeHandler(BaseHTTPRequestHandler):
             self._send_error_json(HTTPStatus.BAD_REQUEST, pw_err, "weak_password")
             return
 
-        display_name = str(body.get("display_name", "")).strip() or email.split("@")[0]
+        raw_display_name = body.get("display_name", "")
+        if not isinstance(raw_display_name, str):
+            self._send_error_json(
+                HTTPStatus.BAD_REQUEST,
+                "Display name must be a string.",
+                "invalid_name",
+            )
+            return
+        display_name = raw_display_name.strip() or email.split("@")[0]
         if len(display_name) > 80:
             self._send_error_json(HTTPStatus.BAD_REQUEST, "Display name must be 80 characters or fewer.", "invalid_name")
             return
@@ -400,16 +408,25 @@ class CareBridgeHandler(BaseHTTPRequestHandler):
 
         user_id = new_record_id("usr")
         now = utc_now_iso()
-        conn.execute(
-            """
-            INSERT INTO users (id, email, display_name, password_hash, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (user_id, email, display_name, hash_password(password), now),
-        )
-        raw_token = self._create_session(conn, user_id)
-        self._audit(conn, user_id, "register", "user", user_id)
-        conn.commit()
+        try:
+            conn.execute(
+                """
+                INSERT INTO users (id, email, display_name, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (user_id, email, display_name, hash_password(password), now),
+            )
+            raw_token = self._create_session(conn, user_id)
+            self._audit(conn, user_id, "register", "user", user_id)
+            conn.commit()
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            self._send_error_json(
+                HTTPStatus.CONFLICT,
+                "An account with this email already exists.",
+                "email_exists",
+            )
+            return
 
         cookie = self._cookie_header(raw_token, self.server.settings.session_ttl_seconds)
         self._send_json(
@@ -478,7 +495,15 @@ class CareBridgeHandler(BaseHTTPRequestHandler):
             self._send_error_json(HTTPStatus.BAD_REQUEST, "Question must be 1000 characters or fewer.", "question_too_long")
             return
 
-        save_record = bool(body.get("save", True))
+        save_value = body.get("save", True)
+        if not isinstance(save_value, bool):
+            self._send_error_json(
+                HTTPStatus.BAD_REQUEST,
+                "The save field must be a boolean.",
+                "invalid_save",
+            )
+            return
+        save_record = save_value
         answer = answer_health_question(cleaned_q)
         record_id = None
         created_at = utc_now_iso()
@@ -703,7 +728,13 @@ class CareBridgeHandler(BaseHTTPRequestHandler):
             self._send_error_json(HTTPStatus.NOT_FOUND, "Not found.", "not_found")
             return
 
-        clean = "index.html" if req_path in ("", "/") else req_path.lstrip("/")
+        try:
+            decoded_path = unquote(req_path)
+        except (UnicodeDecodeError, ValueError):
+            self._send_error_json(HTTPStatus.BAD_REQUEST, "Invalid path.", "bad_request")
+            return
+
+        clean = "index.html" if decoded_path in ("", "/") else decoded_path.lstrip("/")
         if clean.startswith("backend") or clean.startswith("tests") or clean.startswith("."):
             self._send_error_json(HTTPStatus.FORBIDDEN, "Forbidden.", "forbidden")
             return

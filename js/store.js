@@ -67,6 +67,34 @@ export function defaultState() {
 function mergeState(saved) {
   const base = defaultState();
   if (!saved || typeof saved !== 'object') return base;
+  const cleanRiskSelections = {};
+  ['cardio', 'metabolic', 'sleepStress'].forEach((domain) => {
+    const selections = saved.riskSelections?.[domain];
+    cleanRiskSelections[domain] =
+      selections && typeof selections === 'object' && !Array.isArray(selections)
+        ? selections
+        : {};
+  });
+  const symptoms = Array.isArray(saved.symptoms)
+    ? saved.symptoms.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof item.id === 'string' &&
+          typeof item.name === 'string'
+      )
+    : [];
+  const savedPrep = saved.prep && typeof saved.prep === 'object' && !Array.isArray(saved.prep)
+    ? saved.prep
+    : {};
+  const chatHistory = Array.isArray(saved.chatHistory)
+    ? saved.chatHistory.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof item.role === 'string'
+      )
+    : [];
   return {
     ...base,
     activeView: typeof saved.activeView === 'string' ? saved.activeView : base.activeView,
@@ -74,21 +102,27 @@ function mergeState(saved) {
       ? saved.activeRiskDomain
       : base.activeRiskDomain,
     largeText: Boolean(saved.largeText),
-    riskSelections: {
-      cardio: saved.riskSelections?.cardio || {},
-      metabolic: saved.riskSelections?.metabolic || {},
-      sleepStress: saved.riskSelections?.sleepStress || {},
-    },
-    symptoms: Array.isArray(saved.symptoms) ? saved.symptoms : [],
-    chatHistory: Array.isArray(saved.chatHistory) && saved.chatHistory.length > 0
-      ? saved.chatHistory
-      : base.chatHistory,
+    riskSelections: cleanRiskSelections,
+    symptoms,
+    chatHistory: chatHistory.length > 0 ? chatHistory : base.chatHistory,
     prep: {
       ...base.prep,
-      ...(saved.prep || {}),
-      medications: Array.isArray(saved.prep?.medications) ? saved.prep.medications : [],
-      allergies: Array.isArray(saved.prep?.allergies) ? saved.prep.allergies : [],
-      questions: Array.isArray(saved.prep?.questions) ? saved.prep.questions : base.prep.questions,
+      ...savedPrep,
+      medications: Array.isArray(savedPrep.medications)
+        ? savedPrep.medications.filter((item) => typeof item === 'string')
+        : [],
+      allergies: Array.isArray(savedPrep.allergies)
+        ? savedPrep.allergies.filter((item) => typeof item === 'string')
+        : [],
+      questions: Array.isArray(savedPrep.questions)
+        ? savedPrep.questions.filter(
+            (item) =>
+              item &&
+              typeof item === 'object' &&
+              typeof item.id === 'string' &&
+              typeof item.text === 'string'
+          )
+        : base.prep.questions,
     },
   };
 }

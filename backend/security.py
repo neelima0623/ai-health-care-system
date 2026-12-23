@@ -36,11 +36,13 @@ def hash_password(password: str) -> str:
 def verify_password(password_hash: str, password: str) -> bool:
     try:
         return _PASSWORD_HASHER.verify(password_hash, password)
-    except (VerifyMismatchError, InvalidHashError):
+    except (VerifyMismatchError, InvalidHashError, ValueError, TypeError):
         return False
 
 
 def validate_email(email: str) -> str | None:
+    if not isinstance(email, str):
+        return None
     cleaned = (email or "").strip().lower()
     if not cleaned or len(cleaned) > 254 or not EMAIL_RE.match(cleaned):
         return None

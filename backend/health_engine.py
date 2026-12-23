@@ -170,7 +170,7 @@ ASSISTANT_TOPICS: list[dict[str, Any]] = [
 
 
 def answer_health_question(question: str) -> dict[str, Any]:
-    cleaned = (question or "").strip()
+    cleaned = question.strip() if isinstance(question, str) else ""
     lower = cleaned.lower()
 
     if any(p in lower for p in RED_FLAG_PATTERNS):
